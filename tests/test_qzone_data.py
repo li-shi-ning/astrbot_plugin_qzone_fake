@@ -280,42 +280,60 @@ def test_explicit_at_wins_over_mentions_fallback():
     assert target == TARGET
 
 
-def test_split_custom_likers_basic():
-    body, likers = split_custom_likers("今天天气不错 老王,牢A,小明")
-    assert body == "今天天气不错"
-    assert likers == ["老王", "牢A", "小明"]
+def test_split_custom_likers_explicit_marker():
+    body, likers = split_custom_likers("我讨厌你们 赞:爱素")
+    assert body == "我讨厌你们"
+    assert likers == ["爱素"]
 
 
-def test_split_custom_likers_supports_cn_separators():
-    body, likers = split_custom_likers("正文内容 老王，牢A、小明")
-    assert body == "正文内容"
-    assert likers == ["老王", "牢A", "小明"]
-
-
-def test_split_custom_likers_needs_separate_token():
-    """正文里的逗号列举不能被误判成点赞名单。"""
-    body, likers = split_custom_likers("今天买了苹果,香蕉,橘子")
-    assert likers == []
-    assert body == "今天买了苹果,香蕉,橘子"
-
-
-def test_split_custom_likers_requires_two_names():
-    body, likers = split_custom_likers("正文内容 老王")
-    assert likers == []
-    assert body == "正文内容 老王"
-
-
-def test_split_custom_likers_dedupes_and_caps():
-    body, likers = split_custom_likers("正文 甲,甲,乙,丙")
-    assert likers == ["甲", "乙", "丙"]
+def test_split_custom_likers_marker_multiple_names():
+    body, likers = split_custom_likers("正文 赞:老王,牢A")
     assert body == "正文"
+    assert likers == ["老王", "牢A"]
 
 
-def test_split_custom_likers_rejects_overlong_name():
-    long_name = "超" * 30
-    body, likers = split_custom_likers(f"正文 {long_name},小明")
+def test_split_custom_likers_marker_space_separated():
+    body, likers = split_custom_likers("正文 赞:老王 牢A 小明")
+    assert body == "正文"
+    assert likers == ["老王", "牢A", "小明"]
+
+
+def test_split_custom_likers_marker_aliases():
+    for marker in ("赞:", "点赞:", "likers:", "LIKER："):
+        body, likers = split_custom_likers(f"正文 {marker}小明")
+        assert body == "正文", marker
+        assert likers == ["小明"], marker
+
+
+def test_split_custom_likers_marker_only():
+    body, likers = split_custom_likers("赞:爱素")
+    assert body == ""
+    assert likers == ["爱素"]
+
+
+def test_split_custom_likers_marker_extra_spaces():
+    body, likers = split_custom_likers("我讨厌你们   赞:  爱素")
+    assert body == "我讨厌你们"
+    assert likers == ["爱素"]
+
+
+def test_split_custom_likers_without_marker_is_all_body():
+    """没有 赞: 标记时，空格/逗号列举都不算名单。"""
+    for text in (
+        "我讨厌你们 老王,牢A",
+        "今天买了苹果,香蕉,橘子",
+        "我今天 很开心",
+        "我讨厌你们 爱素",
+    ):
+        body, likers = split_custom_likers(text)
+        assert likers == [], text
+        assert body == text, text
+
+
+def test_split_custom_likers_marker_without_names():
+    body, likers = split_custom_likers("正文 赞:")
     assert likers == []
-    assert body == f"正文 {long_name},小明"
+    assert body == "正文 赞:"
 
 
 def test_split_custom_likers_empty_input():
@@ -323,15 +341,22 @@ def test_split_custom_likers_empty_input():
     assert split_custom_likers("   ") == ("   ", [])
 
 
-def test_split_custom_likers_at_end_of_longer_body():
-    body, likers = split_custom_likers("第一段\n第二段 老王,小李")
-    assert likers == ["老王", "小李"]
-    assert body == "第一段\n第二段"
+def test_split_custom_likers_dedupes():
+    body, likers = split_custom_likers("正文 赞:甲,甲,乙")
+    assert likers == ["甲", "乙"]
+    assert body == "正文"
+
+
+def test_split_custom_likers_marker_not_mid_word():
+    """标记必须位于行首或空白之后，正文里的「点赞:」不影响。"""
+    body, likers = split_custom_likers("我最喜欢点赞:这个功能")
+    assert likers == []
+    assert body == "我最喜欢点赞:这个功能"
 
 
 def test_parse_fabrication_args_full():
     qq, name, body, likers = parse_fabrication_args(
-        "123456789 小明 今天天气不错 老王,牢A"
+        "123456789 小明 今天天气不错 赞:老王,牢A"
     )
     assert qq == "123456789"
     assert name == "小明"
@@ -349,10 +374,16 @@ def test_parse_fabrication_args_name_only():
     assert (qq, name, body, likers) == ("123456789", "小明", "", [])
 
 
-def test_parse_fabrication_args_single_symbolic_liker():
-    """末词带昵称符号时，即使只有一个名字也认作点赞名单。"""
+def test_parse_fabrication_args_marker_required_for_likers():
+    """伪造模式也必须用 赞: 标记，否则整段算正文。"""
     qq, name, body, likers = parse_fabrication_args(
         "2137079588 Loki 我累铜泥丸 游戏高手-艾米卡"
+    )
+    assert body == "我累铜泥丸 游戏高手-艾米卡"
+    assert likers == []
+
+    qq, name, body, likers = parse_fabrication_args(
+        "2137079588 Loki 我累铜泥丸 赞:游戏高手-艾米卡"
     )
     assert (qq, name, body, likers) == (
         "2137079588",
@@ -401,6 +432,14 @@ def test_parse_fabrication_args_body_with_commas_safe():
         "123456789 小明 今天买了苹果,香蕉,橘子"
     )
     assert body == "今天买了苹果,香蕉,橘子"
+    assert likers == []
+
+
+def test_parse_fabrication_args_keeps_multiword_body():
+    qq, name, body, likers = parse_fabrication_args(
+        "123456789 小明 我今天 很开心 真的"
+    )
+    assert body == "我今天 很开心 真的"
     assert likers == []
 
 

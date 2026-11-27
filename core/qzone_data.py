@@ -412,6 +412,15 @@ def _target_from_mentions(
 #: 点赞名单里名字之间的分隔符
 _LIKER_SEP_RE = re.compile(r"[,，、/;；]+")
 
+#: 名单标记本身（匹配一个完整 token 的开头）
+_LIKER_MARKER_RE = re.compile(r"^(?:赞|点赞|likers?)\s*[:：]\s*", re.IGNORECASE)
+
+#: 在整段文本中定位名单标记：必须处于行首或空白之后，避免误伤正文。
+_LIKER_MARKER_SEARCH_RE = re.compile(
+    r"(?:^|(?<=\s))(?:赞|点赞|likers?)\s*[:：]\s*",
+    re.IGNORECASE,
+)
+
 #: 单条说说最多展示多少个自定义点赞者
 MAX_CUSTOM_LIKERS = 20
 #: 单个点赞昵称的最大长度
@@ -419,68 +428,42 @@ MAX_LIKER_NAME_LEN = 20
 
 
 def split_custom_likers(text: str) -> tuple[str, list[str]]:
-    """从正文末尾拆出可选的点赞名单。
+    """从正文里拆出点赞名单。
 
-    约定写法（名单必须是**独立的最后一个词**，与正文之间有空白分隔）::
+    **只认 ``赞:`` 前缀**（也接受 ``点赞:`` / ``likers:`` 作为别名）。
+    出现标记后，标记之后的所有内容都视为点赞名单，标记之前的内容是正文::
 
-        空间 @某人 今天天气不错 老王,牢A,小明
+        空间 @某人 我讨厌你们 赞:爱素
+        → 正文「我讨厌你们」，名单「爱素」
 
-    这样设计是为了避免误伤正文里自然的逗号列举，例如
-    ``今天买了苹果,香蕉,橘子`` 只有一个词，不会被当成名单。
+        空间 @某人 赞:老王,牢A 今天很开心
+        → 正文「今天很开心」，名单「老王、牢A」
+
+    没有 ``赞:`` 标记时，整段都是正文——正文里的空格和逗号列举
+    （例如 ``今天买了苹果,香蕉,橘子``）不会被误判成名单。
 
     Returns:
-        (去掉名单后的正文, 名单列表)。没有名单时列表为空、正文原样返回。
+        (正文, 名单列表)。没有标记时名单为空、正文原样返回。
     """
     original = str(text or "")
-    raw = original.strip()
-    if not raw:
+    if not original.strip():
         return original, []
 
-    tokens = raw.split()
-
-    # 末尾单独一个词也可以是名单：支持显式 `赞:` 前缀与单名字。
-    # 例：空间 @某人 我讨厌你们 赞:爱素
-    if len(tokens) == 1:
-        if _LIKER_MARKER_RE.match(tokens[0]):
-            likers = parse_liker_token(tokens[0])
-            if likers:
-                return "", likers
+    # 找到第一个名单标记的位置
+    match = _LIKER_MARKER_SEARCH_RE.search(original)
+    if not match:
         return original, []
 
-    last = tokens[-1]
-
-    # 显式 `赞:` / `点赞:` 前缀：无条件按名单处理（支持单个名字）
-    if _LIKER_MARKER_RE.match(last):
-        likers = parse_liker_token(last)
-        if likers:
-            body = raw.rsplit(last, 1)[0].rstrip()
-            return body, likers
+    body = original[: match.start()]
+    liker_part = original[match.end() :]
+    likers = parse_liker_token(liker_part)
+    if not likers:
+        # 标记后没有合法名字：整体按正文处理，避免吞掉内容
         return original, []
 
-    if not _LIKER_SEP_RE.search(last):
-        return original, []
-
-    parts = [item.strip() for item in _LIKER_SEP_RE.split(last)]
-    parts = [item for item in parts if item]
-    if len(parts) < 2:
-        return original, []
-
-    # 名字过长或带奇怪字符时，按正文处理，避免把句子误当名单
-    cleaned: list[str] = []
-    for name in parts:
-        if len(name) > MAX_LIKER_NAME_LEN:
-            return original, []
-        if name[0] in "-—+=":
-            return original, []
-        if name not in cleaned:
-            cleaned.append(name)
-
-    if len(cleaned) > MAX_CUSTOM_LIKERS:
-        cleaned = cleaned[:MAX_CUSTOM_LIKERS]
-
-    # 用 rsplit 去掉末尾名单，保留正文原有换行与空白
-    body = raw.rsplit(last, 1)[0].rstrip()
-    return body, cleaned
+    # 正文可能因移除标记留下多余空白，压成单行间隔
+    body = re.sub(r"[ \t]+", " ", body).strip()
+    return body, likers
 
 
 #: 伪造模式的 QQ 号格式（与 util_official 的「盒」指令一致：纯数字）
@@ -497,10 +480,10 @@ def parse_fabrication_args(
 
     约定写法::
 
-        空间伪造 <QQ号> <QQ名称> <正文> <点赞列表>
+        空间伪造 <QQ号> <QQ名称> <正文> 赞:<点赞列表>
 
-    其中 ``<点赞列表>`` 可省略；正文与名单的分隔规则与
-    :func:`split_custom_likers` 相同（名单必须是独立的最后一个词）。
+    点赞名单**必须**用 ``赞:`` 标记；没有标记时后面全部是正文。
+    这样带空格的正文（``我今天 很开心``）不会被误拆。
 
     Returns:
         ``(QQ号, 名称, 正文, 点赞名单)``；不符合格式时返回 ``None``。
@@ -521,60 +504,9 @@ def parse_fabrication_args(
     if not name or len(name) > MAX_FABRICATED_NAME_LEN:
         return None
 
-    rest_tokens = tokens[2:]
-    if not rest_tokens:
-        return qq, name, "", []
-
-    # 伪造模式是位置式参数：最后一个词默认视为点赞名单，并支持单个
-    # 名字（正文通常不含空格）。例：
-    #   空间伪造 2137079588 Loki 我累铜泥丸 游戏高手-艾米卡
-    if len(rest_tokens) >= 2:
-        last = rest_tokens[-1]
-        marked = bool(_LIKER_MARKER_RE.match(last))
-
-        # 显式 `赞:` 前缀：即使正文带空格也能明确指定名单
-        if marked:
-            likers = parse_liker_token(last)
-            if likers:
-                body = " ".join(rest_tokens[:-1]).strip()
-                return qq, name, body, likers
-            return qq, name, " ".join(rest_tokens).strip(), []
-
-        # 无显式标记时，只有「看起来像昵称」的末词才按名单处理：
-        # 含分隔符（多名字）或含昵称常见符号。普通词汇仍算正文，
-        # 避免把「我今天 很开心」这类带空格正文拆坏。
-        if looks_like_liker_token(last):
-            likers = parse_liker_token(last)
-            if likers:
-                body = " ".join(rest_tokens[:-1]).strip()
-                return qq, name, body, likers
-
-        return qq, name, " ".join(rest_tokens).strip(), []
-
-    return qq, name, rest_tokens[0], []
-
-
-def looks_like_liker_token(token: str) -> bool:
-    """判断一个词更像「点赞名单」还是「正文的最后一个词」。
-
-    只在具备明显名单特征时返回 True：
-
-    - 显式 ``赞:`` 前缀；
-    - 含名单分隔符（`,` `，` `、` `/` `;` `；`）；
-    - 含昵称常见符号（``-`` ``_`` ``.`` ``·``）且长度不超过 12。
-    """
-    raw = str(token or "").strip()
-    if not raw:
-        return False
-    if _LIKER_MARKER_RE.match(raw):
-        return True
-    if _LIKER_SEP_RE.search(raw):
-        return True
-    return len(raw) <= 12 and bool(re.search(r"[-_.·]", raw))
-
-
-#: 显式名单前缀，用于正文含空格且需要单独指定名单的场景
-_LIKER_MARKER_RE = re.compile(r"^(?:赞|点赞|likers?)\s*[:：]\s*", re.IGNORECASE)
+    rest = raw.split(None, 2)[2] if len(tokens) > 2 else ""
+    body, likers = split_custom_likers(rest)
+    return qq, name, body, likers
 
 
 def parse_liker_token(token: str) -> list[str]:
@@ -591,8 +523,16 @@ def parse_liker_token(token: str) -> list[str]:
     parts = [item.strip() for item in _LIKER_SEP_RE.split(raw)]
     parts = [item for item in parts if item]
 
-    cleaned: list[str] = []
+    # 名字里可能混入空格（如「牢A 今天很开心」），按空白再切一次，
+    # 避免把整句当成一个昵称。
+    expanded: list[str] = []
     for name in parts:
+        for piece in name.split():
+            if piece and piece not in expanded:
+                expanded.append(piece)
+
+    cleaned: list[str] = []
+    for name in expanded:
         if len(name) > MAX_LIKER_NAME_LEN:
             return []
         if name[0] in "-—+=":
