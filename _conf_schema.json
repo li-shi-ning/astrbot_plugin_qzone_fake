@@ -1,0 +1,57 @@
+{
+  "qzone_settings": {
+    "description": "QQ空间伪造说说设置",
+    "type": "object",
+    "hint": "所有生成内容均为娱乐用途，账号资料来自群内公开信息，浏览与点赞为随机数据。",
+    "items": {
+      "max_text_len": {
+        "description": "正文最大长度",
+        "type": "int",
+        "default": 300,
+        "hint": "超出部分会被截断。"
+      },
+      "max_photos": {
+        "description": "配图最大数量",
+        "type": "int",
+        "default": 4,
+        "hint": "一条说说最多渲染几张图片。"
+      },
+      "enable_disclaimer": {
+        "description": "显示娱乐提示",
+        "type": "bool",
+        "default": true,
+        "hint": "在图片底部显示“仅供娱乐”的说明文字，建议保持开启。"
+      },
+      "enable_custom_likers": {
+        "description": "允许末尾自定义点赞名单",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后可用「空间 @某人 正文 老王,牢A,小明」指定点赞名单，需与正文用空格分隔。"
+      },
+      "max_photo_bytes": {
+        "description": "单张配图原始大小上限（字节）",
+        "type": "int",
+        "default": 8388608,
+        "hint": "超过该大小的配图会被跳过（默认 8MB）。"
+      },
+      "max_photo_data_uri_bytes": {
+        "description": "压缩后配图上限（字节）",
+        "type": "int",
+        "default": 1500000,
+        "hint": "压缩后仍超过该大小时跳过该图（默认 1.5MB）。"
+      },
+      "max_photo_dimension": {
+        "description": "配图最长边（像素）",
+        "type": "int",
+        "default": 1200,
+        "hint": "配图会等比缩放到该尺寸内再内嵌。"
+      },
+      "render_timeout": {
+        "description": "图片渲染超时（秒）",
+        "type": "int",
+        "default": 20,
+        "hint": "单次 t2i 渲染请求的超时时间；QQ 官方被动回复有时限，建议保持较小值。"
+      }
+    }
+  }
+}
