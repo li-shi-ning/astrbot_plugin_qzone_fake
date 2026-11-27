@@ -4,19 +4,6 @@ AstrBot 插件：用 QQ 官方机器人**实际能拿到的字段**，生成一�
 
 > ⚠️ 纯娱乐。浏览数、点赞列表、时间都是随机生成的；图片底部带娱乐提示。请勿用于冒充他人或传播不实信息。
 
-## 安装
-
-在 AstrBot 插件市场搜索 `astrbot_plugin_qzone_fake`，或手动克隆：
-
-```bash
-cd data/plugins
-git clone https://github.com/li-shi-ning/astrbot_plugin_qzone_fake.git
-```
-
-重启 AstrBot，并在插件管理中启用本插件（需同时加入 `plugin_set` 白名单）。
-
-要求：AstrBot >= 4.0.0，仅支持 `qq_official` / `qq_official_webhook` 平台。
-
 ## QQ 官方实际能拿到的数据
 
 | 数据 | 来源 | 说明 |
@@ -63,6 +50,13 @@ git clone https://github.com/li-shi-ning/astrbot_plugin_qzone_fake.git
 | 含昵称符号且 ≤12 字 | ✅ | `游戏高手-艾米卡` |
 | `赞:` / `点赞:` 前缀 | ✅ 强制 | `赞:老王` |
 | 普通词汇 | ❌ 算正文 | `我今天 很开心` |
+
+普通模式同样支持 `赞:` 前缀，可指定单个名字：
+
+```text
+空间 @某人 我讨厌你们 赞:爱素
+→ 正文「我讨厌你们」，点赞「爱素」
+```
 
 所以正文带空格时，用 `赞:` 显式指定名单最稳妥：
 

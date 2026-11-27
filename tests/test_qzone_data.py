@@ -414,3 +414,36 @@ def test_parse_fabrication_args_qq_is_digits_only():
 def test_fabricated_avatar_uses_qlogo():
     url = build_avatar_url("123456789")
     assert url == "https://q4.qlogo.cn/headimg_dl?dst_uin=123456789&spec=640"
+
+
+def test_split_custom_likers_explicit_marker_single_name():
+    """普通模式也支持 `赞:` 前缀指定单个名字。"""
+    body, likers = split_custom_likers("我讨厌你们 赞:爱素")
+    assert body == "我讨厌你们"
+    assert likers == ["爱素"]
+
+
+def test_split_custom_likers_explicit_marker_multi_names():
+    body, likers = split_custom_likers("正文 赞:老王,牢A")
+    assert body == "正文"
+    assert likers == ["老王", "牢A"]
+
+
+def test_split_custom_likers_marker_only():
+    body, likers = split_custom_likers("赞:爱素")
+    assert body == ""
+    assert likers == ["爱素"]
+
+
+def test_split_custom_likers_marker_aliases():
+    for marker in ("赞:", "点赞:", "likers:", "LIKER："):
+        body, likers = split_custom_likers(f"正文 {marker}小明")
+        assert body == "正文", marker
+        assert likers == ["小明"], marker
+
+
+def test_split_custom_likers_without_marker_keeps_single_plain_name():
+    """没有 `赞:` 标记时，单个普通名字仍算正文，避免误伤。"""
+    body, likers = split_custom_likers("我讨厌你们 爱素")
+    assert likers == []
+    assert body == "我讨厌你们 爱素"

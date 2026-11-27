@@ -437,11 +437,26 @@ def split_custom_likers(text: str) -> tuple[str, list[str]]:
         return original, []
 
     tokens = raw.split()
-    # 名单必须与正文分开，所以至少要两个词
-    if len(tokens) < 2:
+
+    # 末尾单独一个词也可以是名单：支持显式 `赞:` 前缀与单名字。
+    # 例：空间 @某人 我讨厌你们 赞:爱素
+    if len(tokens) == 1:
+        if _LIKER_MARKER_RE.match(tokens[0]):
+            likers = parse_liker_token(tokens[0])
+            if likers:
+                return "", likers
         return original, []
 
     last = tokens[-1]
+
+    # 显式 `赞:` / `点赞:` 前缀：无条件按名单处理（支持单个名字）
+    if _LIKER_MARKER_RE.match(last):
+        likers = parse_liker_token(last)
+        if likers:
+            body = raw.rsplit(last, 1)[0].rstrip()
+            return body, likers
+        return original, []
+
     if not _LIKER_SEP_RE.search(last):
         return original, []
 
