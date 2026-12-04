@@ -51,6 +51,19 @@ class QzoneAuthor:
 
 
 @dataclass
+class QzoneComment:
+    """一条评论。
+
+    ``reply_to`` 非空时渲染成「A 回复 B：内容」的形式。
+    """
+
+    name: str
+    text: str
+    reply_to: str = ""
+    user_id: str = ""
+
+
+@dataclass
 class QzonePost:
     """一条待渲染的说说。"""
 
@@ -60,6 +73,7 @@ class QzonePost:
     views: int = 1
     liked: bool = False
     likers: list[str] = field(default_factory=list)
+    comments: list[QzoneComment] = field(default_factory=list)
     time_text: str = ""
     disclaimer: str = "本条说说的账号、头像、浏览与点赞数据仅用于娱乐，请勿当真。"
 
@@ -423,47 +437,12 @@ _LIKER_MARKER_SEARCH_RE = re.compile(
 
 #: 单条说说最多展示多少个自定义点赞者
 MAX_CUSTOM_LIKERS = 20
+#: 单条说说最多展示多少条评论
+MAX_COMMENTS = 10
+#: 单条评论最大长度
+MAX_COMMENT_LEN = 60
 #: 单个点赞昵称的最大长度
 MAX_LIKER_NAME_LEN = 20
-
-
-def split_custom_likers(text: str) -> tuple[str, list[str]]:
-    """从正文里拆出点赞名单。
-
-    **只认 ``赞:`` 前缀**（也接受 ``点赞:`` / ``likers:`` 作为别名）。
-    出现标记后，标记之后的所有内容都视为点赞名单，标记之前的内容是正文::
-
-        空间 @某人 我讨厌你们 赞:爱素
-        → 正文「我讨厌你们」，名单「爱素」
-
-        空间 @某人 赞:老王,牢A 今天很开心
-        → 正文「今天很开心」，名单「老王、牢A」
-
-    没有 ``赞:`` 标记时，整段都是正文——正文里的空格和逗号列举
-    （例如 ``今天买了苹果,香蕉,橘子``）不会被误判成名单。
-
-    Returns:
-        (正文, 名单列表)。没有标记时名单为空、正文原样返回。
-    """
-    original = str(text or "")
-    if not original.strip():
-        return original, []
-
-    # 找到第一个名单标记的位置
-    match = _LIKER_MARKER_SEARCH_RE.search(original)
-    if not match:
-        return original, []
-
-    body = original[: match.start()]
-    liker_part = original[match.end() :]
-    likers = parse_liker_token(liker_part)
-    if not likers:
-        # 标记后没有合法名字：整体按正文处理，避免吞掉内容
-        return original, []
-
-    # 正文可能因移除标记留下多余空白，压成单行间隔
-    body = re.sub(r"[ \t]+", " ", body).strip()
-    return body, likers
 
 
 #: 伪造模式的 QQ 号格式（与 util_official 的「盒」指令一致：纯数字）
@@ -505,38 +484,306 @@ def parse_fabrication_args(
         return None
 
     rest = raw.split(None, 2)[2] if len(tokens) > 2 else ""
-    body, likers = split_custom_likers(rest)
-    return qq, name, body, likers
+
+    # 只处理 赞: 段，把 评: 段原样留在正文里交给调用方解析，
+    # 否则评论会被当成名单内容吞掉。
+    before_like, like_raw = split_section(rest, _LIKER_SECTION_RE)
+    likers: list[str] = []
+    if like_raw:
+        like_part, comment_part = split_section(like_raw, _COMMENT_MARKER_RE)
+        likers = parse_liker_section(like_part)
+        # 保留 评: 标记本身，供上层 parse_post_sections 继续解析
+        rest = (
+            f"{before_like} 评:{comment_part}".strip()
+            if comment_part
+            else before_like.strip()
+        )
+
+    return qq, name, re.sub(r"[ \t]+", " ", rest).strip(), likers
 
 
-def parse_liker_token(token: str) -> list[str]:
-    """解析一个点赞名单词，允许只有单个名字。
+#: 评论文段标记（行首或空白之后）
+_COMMENT_MARKER_RE = re.compile(
+    r"(?:^|(?<=\s))(?:评|评论|comment)\s*[:：]\s*",
+    re.IGNORECASE,
+)
 
-    与 :func:`split_custom_likers` 的区别：这里不要求至少两个名字，
-    因为调用方已经通过位置（最后一个参数）确定了它就是名单。
+#: 点赞名单标记
+_LIKER_SECTION_RE = re.compile(
+    r"(?:^|(?<=\s))(?:赞|点赞|likers?)\s*[:：]\s*",
+    re.IGNORECASE,
+)
+
+#: 评论 / 名单条目之间的分隔符
+_ITEM_SEP_RE = re.compile(r"\s*\|\s*")
+
+#: 兼容旧写法：没有 | 时用逗号分隔名单
+_NAME_SEP_RE = re.compile(r"[,，、/;；]+")
+
+#: 形如 <@openid> 的 @ 标记
+_AT_MARKUP_RE = re.compile(r"<@!?([A-Za-z0-9_-]{5,64})>")
+
+#: 评论没写名字时的默认昵称
+DEFAULT_COMMENT_NAME = "空间访客"
+
+#: 未指定评论时随机使用的评论池
+RANDOM_COMMENT_POOL: list[tuple[str, str]] = [
+    ("一只小可爱", "太真实了哈哈哈"),
+    ("路过的风", "前排围观"),
+    ("深夜不睡的人", "这条说说有点东西"),
+    ("隔壁老王", "赞同"),
+    ("打工人本人", "抱抱你"),
+]
+
+
+def build_mention_lookup(event: Any) -> dict[str, str]:
+    """从消息 mentions 里构建 openid -> 昵称 的映射。"""
+    lookup: dict[str, str] = {}
+    for member in iter_mentions(event):
+        member_id = (
+            _mention_value(member, "member_openid")
+            or _mention_value(member, "id")
+            or _mention_value(member, "user_openid")
+        )
+        if not member_id:
+            continue
+        name = (
+            _mention_value(member, "username")
+            or _mention_value(member, "nickname")
+            or _mention_value(member, "card")
+            or _mention_value(member, "group_card")
+        )
+        if name:
+            lookup[member_id] = name
+    return lookup
+
+
+def split_section(text: str, pattern: re.Pattern[str]) -> tuple[str, str]:
+    """把文本按标记切成 (标记之前, 标记之后)。
+
+    找不到标记时返回 (原文, "")。
     """
-    raw = str(token or "").strip()
-    if not raw:
+    original = str(text or "")
+    match = pattern.search(original)
+    if not match:
+        return original, ""
+    before = original[: match.start()]
+    after = original[match.end() :]
+    return before, after
+
+
+def parse_liker_section(raw: str) -> list[str]:
+    """解析点赞名单段。
+
+    格式::
+
+        赞:名称1 | 名称2 | 名称3
+
+    以 ``|`` 分隔；没有 ``|`` 时兼容逗号/顿号等旧写法。
+    """
+    text = str(raw or "").strip()
+    if not text:
         return []
 
-    raw = _LIKER_MARKER_RE.sub("", raw)
-    parts = [item.strip() for item in _LIKER_SEP_RE.split(raw)]
-    parts = [item for item in parts if item]
+    segments = [item.strip() for item in _ITEM_SEP_RE.split(text)]
+    segments = [item for item in segments if item]
 
-    # 名字里可能混入空格（如「牢A 今天很开心」），按空白再切一次，
-    # 避免把整句当成一个昵称。
-    expanded: list[str] = []
-    for name in parts:
-        for piece in name.split():
-            if piece and piece not in expanded:
-                expanded.append(piece)
+    if len(segments) <= 1 and _NAME_SEP_RE.search(text):
+        segments = [item.strip() for item in _NAME_SEP_RE.split(text)]
+        segments = [item for item in segments if item]
 
     cleaned: list[str] = []
-    for name in expanded:
+    for name in segments:
         if len(name) > MAX_LIKER_NAME_LEN:
-            return []
+            continue
         if name[0] in "-—+=":
-            return []
+            continue
         if name not in cleaned:
             cleaned.append(name)
     return cleaned[:MAX_CUSTOM_LIKERS]
+
+
+def parse_comment_section(
+    raw: str,
+    mention_lookup: dict[str, str] | None = None,
+) -> list[QzoneComment]:
+    """解析评论区段。
+
+    每条评论格式::
+
+        <QQ号> <名称> <评论内容>
+        <@成员> <评论内容>
+
+    多条用 ``|`` 分隔::
+
+        评:123456789 小明 太真实了 | <@abc123> 哈哈哈哈
+
+    也兼容 ``名称:内容`` 的简写形式。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return []
+
+    lookup = mention_lookup or {}
+    comments: list[QzoneComment] = []
+
+    for piece in _ITEM_SEP_RE.split(text):
+        item = piece.strip()
+        if not item:
+            continue
+
+        comment = _parse_single_comment(item, lookup)
+        if comment is None:
+            continue
+        comments.append(comment)
+        if len(comments) >= MAX_COMMENTS:
+            break
+    return comments
+
+
+def _parse_single_comment(
+    item: str,
+    mention_lookup: dict[str, str],
+) -> QzoneComment | None:
+    """解析单条评论。"""
+    text = item.strip()
+    if not text:
+        return None
+
+    # 1) <@openid> 开头：后续全部是评论内容
+    at_match = _AT_MARKUP_RE.match(text)
+    if at_match:
+        user_id = at_match.group(1)
+        body = text[at_match.end() :].strip()
+        if not body:
+            return None
+        name = mention_lookup.get(user_id) or fallback_comment_name(user_id)
+        return QzoneComment(
+            name=name,
+            text=_truncate_comment(body),
+            user_id=user_id,
+        )
+
+    tokens = text.split()
+    first = tokens[0]
+
+    # 2) QQ号 开头：第二个词是名称，其余是内容
+    if first.isdigit():
+        user_id = first
+        name = tokens[1] if len(tokens) > 1 else user_id
+        body = " ".join(tokens[2:]).strip()
+        if not body:
+            # 只给了 QQ 号和名称，没有内容：把名称当内容
+            body = name
+            name = user_id
+        return QzoneComment(
+            name=name,
+            text=_truncate_comment(body),
+            user_id=user_id,
+        )
+
+    # 3) 兼容「名称:内容」
+    if ":" in text or "：" in text:
+        sep = ":" if ":" in text else "："
+        head, tail = text.split(sep, 1)
+        head, tail = head.strip(), tail.strip()
+        if head and tail:
+            reply_to = ""
+            reply_match = re.fullmatch(r"(.+?)\s*(?:回复|回)\s*(.+)", head)
+            if reply_match:
+                head, reply_to = reply_match.group(1).strip(), reply_match.group(2).strip()
+            return QzoneComment(
+                name=head,
+                text=_truncate_comment(tail),
+                reply_to=reply_to,
+            )
+
+    # 4) 兜底：整条当无名评论
+    return QzoneComment(
+        name=DEFAULT_COMMENT_NAME,
+        text=_truncate_comment(text),
+    )
+
+
+def _truncate_comment(text: str) -> str:
+    body = str(text or "").strip()
+    if len(body) > MAX_COMMENT_LEN:
+        return body[:MAX_COMMENT_LEN] + "…"
+    return body
+
+
+def fallback_comment_name(user_id: str) -> str:
+    """没有昵称时给 @ 成员一个稳定可读的名字。"""
+    digest = hashlib.sha256(str(user_id or "").encode()).hexdigest()[:6].upper()
+    return f"群友-{digest}"
+
+
+def random_comments(rng: Any, count: int = 2) -> list[QzoneComment]:
+    """生成随机评论，用于没写评论时填充。"""
+    if count <= 0:
+        return []
+    picked = rng.sample(RANDOM_COMMENT_POOL, min(count, len(RANDOM_COMMENT_POOL)))
+    return [QzoneComment(name=name, text=text) for name, text in picked]
+
+
+def parse_post_sections(
+    body: str,
+    mention_lookup: dict[str, str] | None = None,
+) -> tuple[str, list[str], list[QzoneComment]]:
+    """把正文末尾的 ``赞:`` / ``评:`` 段落拆出来。
+
+    顺序无关，两个段落可任意先后::
+
+        正文内容 赞:甲 | 乙 评:123456 小明 太真实了 | <@abc> 哈哈哈哈
+
+    Returns:
+        ``(正文, 点赞名单, 评论列表)``。
+    """
+    text = str(body or "")
+    likers: list[str] = []
+    comments: list[QzoneComment] = []
+
+    # 反复切，直到没有新的段落
+    for _ in range(2):
+        before_like, like_raw = split_section(text, _LIKER_SECTION_RE)
+        if like_raw:
+            # 名单段里可能还含着 评:
+            like_part, comment_part = split_section(like_raw, _COMMENT_MARKER_RE)
+            if comment_part:
+                likers.extend(parse_liker_section(like_part))
+                comments.extend(parse_comment_section(comment_part, mention_lookup))
+                text = before_like
+                continue
+            likers.extend(parse_liker_section(like_part))
+            text = before_like
+            continue
+
+        before_comm, comm_raw = split_section(text, _COMMENT_MARKER_RE)
+        if comm_raw:
+            # 评论段里可能还含着 赞:
+            comm_part, like_part = split_section(comm_raw, _LIKER_SECTION_RE)
+            comments.extend(parse_comment_section(comm_part, mention_lookup))
+            if like_part:
+                likers.extend(parse_liker_section(like_part))
+            text = before_comm
+            continue
+
+        break
+
+    body_text = re.sub(r"[ \t]+", " ", text).strip()
+    return body_text, likers, comments
+
+
+def split_custom_likers(text: str) -> tuple[str, list[str]]:
+    """兼容旧接口：只拆 ``赞:`` 段。"""
+    body, likers, _comments = parse_post_sections(text)
+    return body, likers
+
+
+def split_comments(
+    text: str,
+    mention_lookup: dict[str, str] | None = None,
+) -> tuple[str, list[QzoneComment]]:
+    """兼容旧接口：只拆 ``评:`` 段。"""
+    body, _likers, comments = parse_post_sections(text, mention_lookup)
+    return body, comments

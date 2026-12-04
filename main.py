@@ -27,10 +27,12 @@ try:
         QzoneAuthor,
         QzonePost,
         build_avatar_url,
+        build_mention_lookup,
         extract_photo_urls,
         parse_fabrication_args,
+        parse_post_sections,
+        random_comments,
         resolve_author,
-        split_custom_likers,
         split_target_and_text,
     )
     from .core.render import render_with_fallback
@@ -45,10 +47,12 @@ except ImportError:
         QzoneAuthor,
         QzonePost,
         build_avatar_url,
+        build_mention_lookup,
         extract_photo_urls,
         parse_fabrication_args,
+        parse_post_sections,
+        random_comments,
         resolve_author,
-        split_custom_likers,
         split_target_and_text,
     )
     from core.render import render_with_fallback
@@ -136,7 +140,9 @@ def _format_help_text() -> str:
         "空间 @某人 [正文]         替群友发说说（取最后一个被 @ 的人）\n"
         "空间 @某人 正文 老王,牢A  末尾可指定点赞名单（逗号/顿号分隔）\n"
         "空间伪造 QQ号 名称 正文 [名单]  手动指定 QQ 号和昵称（头像用 QQ 号）\n"
-        "  名单支持 老王,牢A / 单名带符号 / 显式 赞:老王\n"
+        "  名单只认 赞: 前缀，例：赞:老王,牢A\n"
+        "评论：正文 评:小明:太真实了;小红:哈哈哈哈\n"
+        "      回复样式：评:小明 回复 小红:你说得对\n"
         "空间                       随机来一条\n"
         "空间 帮助                  查看玩法\n"
         "带图发送可把图片作为说说配图（最多 4 张）。\n"
@@ -208,26 +214,46 @@ class QzoneFakePlugin(Star):
         fabricate = command_text.lstrip().startswith(FABRICATION_PREFIX)
         fabricated: tuple[str, str, str, list[str]] | None = None
 
+        mention_lookup = build_mention_lookup(event)
+        custom_likers: list[str] = []
+        comments: list[Any] = []
+
         if fabricate:
-            # 伪造模式：空间伪造 <QQ号> <名称> <正文> <点赞列表>
+            # 伪造模式：空间伪造 <QQ号> <名称> <正文> 赞:... 评:...
             fabricated = parse_fabrication_args(remainder)
             if fabricated is None:
                 yield event.plain_result(
-                    "格式错误，请使用：空间伪造 <QQ号> <QQ名称> <正文> [点赞列表]\n"
-                    "例：空间伪造 123456789 小明 今天天气不错 老王,牢A"
+                    "格式错误，请使用：空间伪造 <QQ号> <QQ名称> <正文>"
+                    " [赞:名称1 | 名称2] [评:<QQ号|@成员> [名称] 内容 | ...]\n"
+                    "例：空间伪造 123456789 小明 今天天气不错 赞:老王 | 牢A"
                 )
                 event.stop_event()
                 return
             _qq, _name, body, custom_likers = fabricated
             target_id = ""
+            # 伪造模式的正文里可能还含 评: 段（parse_fabrication_args 只处理了 赞:）
+            body, section_likers, comments = parse_post_sections(
+                body, mention_lookup
+            )
+            if section_likers and not custom_likers:
+                custom_likers = section_likers
         else:
+            # 关键：先切出 赞:/评: 段落，避免评论里的 @成员 被当成说说目标
+            remainder, section_likers, comments = parse_post_sections(
+                remainder, mention_lookup
+            )
+            remainder = self._strip_prefix(remainder)
             target_id, body = split_target_and_text(event, remainder)
             body = self._strip_prefix(body)
-            # 末尾可选的点赞名单：空间 @某人 正文 老王,牢A,小明
-            body, custom_likers = split_custom_likers(body)
+            if section_likers:
+                custom_likers = section_likers
 
         if not self._config_bool("enable_custom_likers", True):
             custom_likers = []
+        if not self._config_bool("enable_custom_comments", True):
+            comments = []
+        elif not comments and self._config_bool("random_comments_when_empty", True):
+            comments = random_comments(self.rng, self._config_int("random_comment_count", 2))
 
         max_text_len = self._config_int("max_text_len", MAX_TEXT_LEN)
         max_photos = self._config_int("max_photos", MAX_PHOTOS)
@@ -269,6 +295,7 @@ class QzoneFakePlugin(Star):
                 text=body,
                 photos=photos,
                 custom_likers=custom_likers,
+                comments=comments,
                 fabricated=fabricated,
             )
             image_url = await self._render_post_image(post)
@@ -291,6 +318,7 @@ class QzoneFakePlugin(Star):
         text: str,
         photos: list[str],
         custom_likers: list[str] | None = None,
+        comments: list[Any] | None = None,
         fabricated: tuple[str, str, str, list[str]] | None = None,
     ) -> QzonePost:
         if fabricated:
@@ -329,6 +357,7 @@ class QzoneFakePlugin(Star):
             views=views,
             liked=liked,
             likers=likers,
+            comments=list(comments or []),
             time_text=_format_relative_time(self.rng),
             disclaimer=disclaimer,
         )
@@ -374,6 +403,7 @@ class QzoneFakePlugin(Star):
             views=post.views,
             liked=post.liked,
             likes_text=likers_text,
+            comments=post.comments,
             time_text=post.time_text,
             disclaimer=post.disclaimer,
         )

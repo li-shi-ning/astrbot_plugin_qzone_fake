@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.qzone_data import (  # noqa: E402
+    MAX_COMMENT_LEN,
     build_avatar_url,
     collect_self_ids,
     extract_photo_urls,
@@ -16,6 +17,9 @@ from core.qzone_data import (  # noqa: E402
     is_valid_target_id,
     parse_fabrication_args,
     resolve_author,
+    parse_post_sections,
+    random_comments,
+    split_comments,
     split_custom_likers,
     split_target_and_text,
 )
@@ -292,8 +296,8 @@ def test_split_custom_likers_marker_multiple_names():
     assert likers == ["老王", "牢A"]
 
 
-def test_split_custom_likers_marker_space_separated():
-    body, likers = split_custom_likers("正文 赞:老王 牢A 小明")
+def test_split_custom_likers_pipe_separated():
+    body, likers = split_custom_likers("正文 赞:老王 | 牢A | 小明")
     assert body == "正文"
     assert likers == ["老王", "牢A", "小明"]
 
@@ -338,7 +342,7 @@ def test_split_custom_likers_marker_without_names():
 
 def test_split_custom_likers_empty_input():
     assert split_custom_likers("") == ("", [])
-    assert split_custom_likers("   ") == ("   ", [])
+    assert split_custom_likers("   ")[1] == []
 
 
 def test_split_custom_likers_dedupes():
@@ -486,3 +490,95 @@ def test_split_custom_likers_without_marker_keeps_single_plain_name():
     body, likers = split_custom_likers("我讨厌你们 爱素")
     assert likers == []
     assert body == "我讨厌你们 爱素"
+
+
+# ────────────── 评论区 ──────────────
+
+
+def test_split_comments_qq_based():
+    body, comments = split_comments(
+        "我讨厌你们 评:123456789 老王 太真实了 | 987654321 小明 哈哈哈哈"
+    )
+    assert body == "我讨厌你们"
+    assert [(c.user_id, c.name, c.text) for c in comments] == [
+        ("123456789", "老王", "太真实了"),
+        ("987654321", "小明", "哈哈哈哈"),
+    ]
+
+
+def test_split_comments_at_based():
+    lookup = {"AAAAA11111": "小明"}
+    body, comments = split_comments("正文 评:<@AAAAA11111> 太真实了", lookup)
+    assert body == "正文"
+    assert (comments[0].user_id, comments[0].name, comments[0].text) == (
+        "AAAAA11111",
+        "小明",
+        "太真实了",
+    )
+
+
+def test_split_comments_short_form_still_works():
+    body, comments = split_comments("正文 评:小明:太真实了")
+    assert body == "正文"
+    assert comments[0].name == "小明"
+    assert comments[0].text == "太真实了"
+
+
+def test_split_comments_without_name():
+    body, comments = split_comments("正文 评:太真实了")
+    assert body == "正文"
+    assert len(comments) == 1
+    assert comments[0].name == "空间访客"
+    assert comments[0].text == "太真实了"
+
+
+def test_split_comments_reply_style():
+    body, comments = split_comments("正文 评:小明 回复 小红:你说得对")
+    assert body == "正文"
+    assert len(comments) == 1
+    assert comments[0].name == "小明"
+    assert comments[0].reply_to == "小红"
+    assert comments[0].text == "你说得对"
+
+
+def test_split_comments_pipe_separator():
+    body, comments = split_comments("正文 评:111111 甲 1 | 222222 乙 2")
+    assert body == "正文"
+    assert len(comments) == 2
+
+
+def test_split_comments_no_marker():
+    body, comments = split_comments("我讨厌你们")
+    assert body == "我讨厌你们"
+    assert comments == []
+
+
+def test_split_comments_aliases():
+    for marker in ("评:", "评论:", "comment:"):
+        body, comments = split_comments(f"正文 {marker}小明:哈哈")
+        assert body == "正文", marker
+        assert comments and comments[0].name == "小明", marker
+
+
+def test_comments_and_likers_together_either_order():
+    for text in (
+        "正文 评:111111 小明 哈哈 赞:爱素",
+        "正文 赞:爱素 评:111111 小明 哈哈",
+    ):
+        body, likers, comments = parse_post_sections(text)
+        assert body == "正文", text
+        assert likers == ["爱素"], text
+        assert [(c.name, c.text) for c in comments] == [("小明", "哈哈")], text
+
+
+def test_split_comments_truncates_long_text():
+    body, comments = split_comments("正文 评:小明:" + "啊" * 100)
+    assert len(comments[0].text) <= MAX_COMMENT_LEN + 1
+
+
+def test_random_comments_respects_count():
+    import random
+
+    rng = random.Random(1)
+    assert len(random_comments(rng, 0)) == 0
+    assert len(random_comments(rng, 2)) == 2

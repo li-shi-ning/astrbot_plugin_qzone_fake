@@ -51,6 +51,24 @@
         "type": "int",
         "default": 20,
         "hint": "单次 t2i 渲染请求的超时时间；QQ 官方被动回复有时限，建议保持较小值。"
+      },
+      "enable_custom_comments": {
+        "description": "允许自定义评论",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后可用「评:小明:哈哈;小红:赞同」指定评论区。"
+      },
+      "random_comments_when_empty": {
+        "description": "未指定评论时随机生成",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后没写 评: 时评论区为空。"
+      },
+      "random_comment_count": {
+        "description": "随机评论条数",
+        "type": "int",
+        "default": 2,
+        "hint": "未指定评论时随机生成的条数（1-5）。"
       }
     }
   }

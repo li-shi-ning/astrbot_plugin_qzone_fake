@@ -135,6 +135,34 @@
   }
   .comment .icon { width: 17px; height: 17px; }
 
+  .comment-list {
+    margin-top: 9px;
+    padding: 8px 10px;
+    background: #f7f8fa;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .comment-item {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #2b2f33;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .comment-item .c-name {
+    color: var(--blue);
+    font-weight: 600;
+  }
+  .comment-item .c-reply {
+    color: var(--muted);
+  }
+  .comment-item .c-sep {
+    color: var(--muted);
+  }
+
   .disclaimer {
     margin: 9px 0 0;
     color: #b3b9bf;
@@ -202,6 +230,16 @@
   <p class="likes">
     <svg class="icon" aria-hidden="true"><use href="#like"/></svg><span>{{ likes_text }}</span>
   </p>
+  {% endif %}
+
+  {% if comments %}
+  <div class="comment-list" aria-label="评论列表">
+    {% for c in comments %}
+    <p class="comment-item">
+      <span class="c-name">{{ c.name }}</span>{% if c.reply_to %}<span class="c-reply"> 回复 {{ c.reply_to }}</span>{% endif %}<span class="c-sep">：</span>{{ c.text }}
+    </p>
+    {% endfor %}
+  </div>
   {% endif %}
 
   <label class="comment">
