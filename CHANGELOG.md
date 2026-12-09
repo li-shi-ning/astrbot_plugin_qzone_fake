@@ -1,5 +1,10 @@
 # 更新日志
 
+## v0.7.1
+
+- 修复 `空间伪造` 模式报 `NameError: fill_comment_avatars`：`except ImportError` 分支漏导入 `fill_comment_avatars` 与 `resolve_appid`。
+- 新增 `tests/test_imports.py`：用 AST 比对两条导入分支，防止今后只改一边。
+
 ## v0.7.0
 
 - **评论区改为 QQ 官方样式**：每条评论带 32px 圆形头像 + 蓝色昵称 + 内容。

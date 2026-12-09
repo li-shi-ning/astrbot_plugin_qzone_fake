@@ -51,9 +51,11 @@ except ImportError:
         build_avatar_url,
         build_mention_lookup,
         extract_photo_urls,
+        fill_comment_avatars,
         parse_fabrication_args,
         parse_post_sections,
         random_comments,
+        resolve_appid,
         resolve_author,
         split_target_and_text,
     )
