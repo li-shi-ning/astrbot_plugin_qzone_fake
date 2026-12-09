@@ -29,9 +29,11 @@ try:
         build_avatar_url,
         build_mention_lookup,
         extract_photo_urls,
+        fill_comment_avatars,
         parse_fabrication_args,
         parse_post_sections,
         random_comments,
+        resolve_appid,
         resolve_author,
         split_target_and_text,
     )
@@ -72,7 +74,7 @@ DEFAULT_MAX_PHOTO_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_PHOTO_DATA_URI_BYTES = 1_500_000
 DEFAULT_MAX_PHOTO_DIMENSION = 1200
 #: 画布宽度（手机竖屏观感），高度由 t2i 按内容自动裁剪
-CANVAS_WIDTH = 430
+CANVAS_WIDTH = 820
 
 DEFAULT_TEXTS = [
     "今天也是元气满满的一天！",
@@ -255,6 +257,10 @@ class QzoneFakePlugin(Star):
         elif not comments and self._config_bool("random_comments_when_empty", False):
             comments = random_comments(self.rng, self._config_int("random_comment_count", 2))
 
+        # 评论头像：QQ 号走 qlogo，openid 用 appid 换 thirdqq 头像
+        if comments:
+            fill_comment_avatars(comments, resolve_appid(event))
+
         max_text_len = self._config_int("max_text_len", MAX_TEXT_LEN)
         max_photos = self._config_int("max_photos", MAX_PHOTOS)
         if len(body) > max_text_len:
@@ -414,7 +420,7 @@ class QzoneFakePlugin(Star):
             "quality": 88,
             "full_page": True,
             "viewport_width": CANVAS_WIDTH,
-            "viewport_height": 200,
+            "viewport_height": 400,
             "device_scale_factor_level": "normal",
         }
         # 直连 t2i 服务：比 Star.html_render 快约 10 倍（后者会做 Shiki 注入）。

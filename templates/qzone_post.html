@@ -14,164 +14,113 @@
   }
 
   * { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: #fff;
-  }
+  html, body { margin: 0; padding: 0; background: #fff; }
   body {
     color: var(--text);
-    font: 15px/1.55 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased;
+    font: 16px/1.5 "Microsoft YaHei", system-ui, sans-serif;
   }
 
   .post {
-    width: 430px;
-    padding: 14px 16px 12px;
+    width: min(100%, 820px);
+    padding: 20px clamp(14px, 3vw, 24px);
   }
 
-  .post-header { display: flex; align-items: center; gap: 11px; }
+  .post-header { display: flex; align-items: center; gap: 14px; }
   .avatar {
-    flex: 0 0 46px;
-    width: 46px;
-    height: 46px;
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
     display: grid;
     place-items: center;
     overflow: hidden;
     border-radius: 50%;
     color: #596486;
-    font: 20px Georgia, "Songti SC", serif;
+    font: 25px Georgia, "Songti SC", serif;
     background: radial-gradient(circle at 34% 28%, #fff 0, #e6e7fa 32%, #b5bddc 68%, #929dc3 100%);
   }
+
   .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
   .identity { flex: 1; min-width: 0; }
-  .name {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  time { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
-  .more { flex: 0 0 18px; align-self: flex-start; margin-top: 2px; color: #a2a9b0; }
+  .name { margin: 0; font-size: 20px; line-height: 1.4; overflow-wrap: anywhere; }
+  time { display: block; margin-top: 3px; color: var(--muted); }
+  .more { align-self: flex-start; margin-top: 3px; color: #858d95; }
 
-  .body { margin: 11px 0 6px; }
-  .body p {
-    margin: 0 0 6px;
-    font-size: 16px;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
+  .body { margin: 14px 0 8px; }
+  .body p { margin: 0 0 7px; font-size: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
   .body p:last-child { margin-bottom: 0; }
-
-  .photos { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .photo {
-    display: block;
-    width: 100%;
-    max-width: 300px;
-    height: auto;
-    border-radius: 4px;
-  }
+  .photo { display: block; max-width: min(100%, 420px); max-height: 450px; width: auto; height: auto; }
 
   .stats {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    padding: 7px 0 9px;
+    gap: 12px;
+    padding: 8px 0 12px;
     border-bottom: 1px solid var(--line);
     color: var(--muted);
-    font-size: 13px;
   }
 
-  .actions { display: flex; align-items: center; gap: 30px; }
-  .icon { display: inline-block; width: 19px; height: 19px; fill: currentColor; vertical-align: middle; }
-  .active { color: var(--blue); }
-
-  .likes {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 8px 0 0;
-    color: var(--blue);
-    font-size: 13px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-  }
+  .actions { display: flex; align-items: center; gap: clamp(22px, 8vw, 76px); }
+  .icon { display: inline-block; width: 23px; height: 23px; fill: currentColor; vertical-align: middle; }
+  .active, .likes { color: var(--blue); }
+  .likes { margin: 10px 0; overflow-wrap: anywhere; }
   .likes .icon {
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-    padding: 3px;
-    margin-top: 2px;
+    width: 22px;
+    height: 22px;
+    padding: 4px;
+    margin: 0 5px 2px 0;
     color: #fff;
     background: var(--blue);
     border-radius: 50%;
   }
 
+  /* 评论列表：沿用原版 .comment 的边框/圆角语言 */
+  .comment-list { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .comment-item { display: flex; gap: 10px; align-items: flex-start; }
+  .comment-avatar {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    color: #596486;
+    font: 14px Georgia, "Songti SC", serif;
+    background: radial-gradient(circle at 34% 28%, #fff 0, #e6e7fa 32%, #b5bddc 68%, #929dc3 100%);
+  }
+  .comment-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .comment-main { flex: 1; min-width: 0; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .comment-name { color: var(--blue); }
+  .comment-reply { color: var(--muted); }
+
   .comment {
     display: flex;
     align-items: center;
-    gap: 7px;
-    margin-top: 9px;
-    padding: 0 10px;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 0 12px;
     border: 1px solid var(--line);
     border-radius: 4px;
-    color: #a2a9b0;
+    color: var(--muted);
   }
+
   .comment input {
     flex: 1;
     min-width: 0;
-    padding: 8px 0;
+    padding: 10px 0;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--text);
     font: inherit;
   }
-  .comment .icon { width: 17px; height: 17px; }
 
-  .comment-list {
-    margin-top: 9px;
-    padding: 8px 10px;
-    background: #f7f8fa;
-    border-radius: 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .comment-item {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: #2b2f33;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-  .comment-item .c-name {
-    color: var(--blue);
-    font-weight: 600;
-  }
-  .comment-item .c-reply {
-    color: var(--muted);
-  }
-  .comment-item .c-sep {
-    color: var(--muted);
-  }
-
-  .disclaimer {
-    margin: 9px 0 0;
-    color: #b3b9bf;
-    font-size: 11px;
-    line-height: 1.4;
-  }
+  .disclaimer { margin: 10px 0 0; color: #a7adb4; font-size: 12px; }
 </style>
 </head>
 <body>
+<!-- 内置图标 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="chevron" viewBox="0 0 24 24">
     <path d="m5 9 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -190,7 +139,7 @@
   </symbol>
 </svg>
 
-<article class="post" aria-label="说说预览">
+<article class="post" aria-label="说说">
   <header class="post-header">
     <div class="avatar" aria-hidden="true">
       {% if author_avatar %}
@@ -206,19 +155,17 @@
     <svg class="icon more" aria-hidden="true"><use href="#chevron"/></svg>
   </header>
 
+  {% if post_text or photos %}
   <div class="body">
     {% if post_text %}<p>{{ post_text }}</p>{% endif %}
-    {% if photos %}
-    <div class="photos">
-      {% for photo in photos %}
-      <img class="photo" src="{{ photo }}" alt="说说配图">
-      {% endfor %}
-    </div>
-    {% endif %}
+    {% for photo in photos %}
+    <img class="photo" src="{{ photo }}" alt="说说配图">
+    {% endfor %}
   </div>
+  {% endif %}
 
   <div class="stats">
-    <span>浏览 {{ views }} 次</span>
+    <span>浏览{{ views }}次</span>
     <div class="actions" aria-hidden="true">
       <svg class="icon{{ ' active' if liked else '' }}"><use href="#like"/></svg>
       <svg class="icon"><use href="#message"/></svg>
@@ -235,9 +182,16 @@
   {% if comments %}
   <div class="comment-list" aria-label="评论列表">
     {% for c in comments %}
-    <p class="comment-item">
-      <span class="c-name">{{ c.name }}</span>{% if c.reply_to %}<span class="c-reply"> 回复 {{ c.reply_to }}</span>{% endif %}<span class="c-sep">：</span>{{ c.text }}
-    </p>
+    <div class="comment-item">
+      <div class="comment-avatar" aria-hidden="true">
+        {% if c.avatar_url %}
+        <img src="{{ c.avatar_url }}" alt="">
+        {% else %}
+        <span>{{ c.initial }}</span>
+        {% endif %}
+      </div>
+      <p class="comment-main"><span class="comment-name">{{ c.name }}</span>{% if c.reply_to %}<span class="comment-reply"> 回复 {{ c.reply_to }}</span>{% endif %}：{{ c.text }}</p>
+    </div>
     {% endfor %}
   </div>
   {% endif %}

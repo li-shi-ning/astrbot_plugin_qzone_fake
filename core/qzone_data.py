@@ -61,6 +61,15 @@ class QzoneComment:
     text: str
     reply_to: str = ""
     user_id: str = ""
+    avatar_url: str = ""
+
+    @property
+    def initial(self) -> str:
+        """头像占位字符。"""
+        for char in str(self.name or ""):
+            if not char.isspace():
+                return char
+        return "访"
 
 
 @dataclass
@@ -662,6 +671,7 @@ def _parse_single_comment(
             name=name,
             text=_truncate_comment(body),
             user_id=user_id,
+            avatar_url=resolve_comment_avatar(user_id, mention_lookup),
         )
 
     tokens = text.split()
@@ -680,6 +690,7 @@ def _parse_single_comment(
             name=name,
             text=_truncate_comment(body),
             user_id=user_id,
+            avatar_url=resolve_comment_avatar(user_id, mention_lookup),
         )
 
     # 3) 兼容「名称:内容」
@@ -710,6 +721,45 @@ def _truncate_comment(text: str) -> str:
     if len(body) > MAX_COMMENT_LEN:
         return body[:MAX_COMMENT_LEN] + "…"
     return body
+
+
+def resolve_comment_avatar(
+    user_id: str,
+    mention_lookup: dict[str, str] | None = None,
+) -> str:
+    """按评论者 id 生成头像地址。
+
+    数字 QQ 号走 qlogo；openid 需要 appid 才能换 thirdqq 头像，
+    由上层在渲染前补齐。
+    """
+    text = str(user_id or "").strip()
+    if not text:
+        return ""
+    if text.isdigit():
+        return f"https://q4.qlogo.cn/headimg_dl?dst_uin={text}&spec=100"
+    return ""
+
+
+def fill_comment_avatars(
+    comments: list[QzoneComment],
+    appid: str = "",
+) -> None:
+    """给缺少头像的评论补齐头像地址（openid 用 thirdqq）。"""
+    appid = str(appid or "").strip()
+    for comment in comments:
+        if comment.avatar_url:
+            continue
+        uid = str(comment.user_id or "").strip()
+        if not uid:
+            continue
+        if uid.isdigit():
+            comment.avatar_url = (
+                f"https://q4.qlogo.cn/headimg_dl?dst_uin={uid}&spec=100"
+            )
+        elif appid:
+            comment.avatar_url = (
+                f"https://thirdqq.qlogo.cn/qqapp/{appid}/{uid}/100"
+            )
 
 
 def fallback_comment_name(user_id: str) -> str:
