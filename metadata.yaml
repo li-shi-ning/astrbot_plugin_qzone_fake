@@ -2,7 +2,7 @@ name: astrbot_plugin_qzone_fake
 display_name: QQ空间伪造说说
 desc: 娱乐向 QQ 空间说说生成器，基于 QQ 官方可获取的群昵称/openid 头像/@成员/图片生成空间风格图片
 short_desc: 用真实昵称和头像生成一张 QQ 空间风格说说图（娱乐）
-version: v0.6.0
+version: v0.6.1
 author: lishining,Codex
 repo: ""
 astrbot_version: ">=4.0.0"

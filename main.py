@@ -252,7 +252,7 @@ class QzoneFakePlugin(Star):
             custom_likers = []
         if not self._config_bool("enable_custom_comments", True):
             comments = []
-        elif not comments and self._config_bool("random_comments_when_empty", True):
+        elif not comments and self._config_bool("random_comments_when_empty", False):
             comments = random_comments(self.rng, self._config_int("random_comment_count", 2))
 
         max_text_len = self._config_int("max_text_len", MAX_TEXT_LEN)

@@ -582,3 +582,20 @@ def test_random_comments_respects_count():
     rng = random.Random(1)
     assert len(random_comments(rng, 0)) == 0
     assert len(random_comments(rng, 2)) == 2
+
+
+def test_no_random_comments_by_default():
+    """没写 `评:` 时评论区应为空，不默认随机添加。"""
+    body, likers, comments = parse_post_sections("我讨厌你们")
+    assert body == "我讨厌你们"
+    assert likers == []
+    assert comments == []
+
+
+def test_comments_only_when_marker_present():
+    body, _likers, comments = parse_post_sections(
+        "我讨厌你们 评:123456789 老王 太真实了"
+    )
+    assert body == "我讨厌你们"
+    assert len(comments) == 1
+    assert comments[0].name == "老王"

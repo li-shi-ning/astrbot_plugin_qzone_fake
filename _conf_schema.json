@@ -61,8 +61,8 @@
       "random_comments_when_empty": {
         "description": "未指定评论时随机生成",
         "type": "bool",
-        "default": true,
-        "hint": "关闭后没写 评: 时评论区为空。"
+        "default": false,
+        "hint": "默认关闭：没写 评: 时评论区为空。开启后会在未指定评论时随机生成。"
       },
       "random_comment_count": {
         "description": "随机评论条数",
